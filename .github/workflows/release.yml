@@ -314,133 +314,151 @@ jobs:
         path: ${{ env.RELEASE_FILE }}
         retention-days: 30
     
-  build-linux-nix:
-    runs-on: ubuntu-latest
+  build-linux-appimage:
+    runs-on: ubuntu-22.04  # Oldest supported glibc
+    env:
+      OPENCV_VERSION: 2.4.13.7
+      OPENCV_PREFIX: ${{ github.workspace }}/opencv-prefix
+      APPIMAGE_EXTRACT_AND_RUN: 1
 
     steps:
     - uses: actions/checkout@v4
 
-    - name: Install Nix
-      uses: cachix/install-nix-action@v24
-
-    - name: Bundle static binaries with Nix
+    - name: Install build tools
       run: |
-        echo "Building both GUI and terminal variants..."
+        sudo apt-get update
+        sudo apt-get install -y ninja-build libjpeg-dev libpng-dev libtiff-dev zlib1g-dev imagemagick fuse3
 
-        # Bundle GUI version
-        echo "Bundling GUI version..."
-        nix bundle ".#gui"
-        echo "Files after GUI bundle:"
-        ls -la
-
-        if [ ! -f "stirtrace-arx" ]; then
-          echo "ERROR: stirtrace-arx binary not found after GUI bundle"
-          ls -la
-          exit 1
-        fi
-
-        echo "Checking stirtrace-arx details:"
-        file stirtrace-arx
-        ls -la stirtrace-arx
-        readlink stirtrace-arx
-
-        # Copy the actual binary, not the symlink
-        cp stirtrace-arx stirtrace-gui
-
-        # Bundle terminal version
-        echo "Bundling terminal version..."
-        nix bundle ".#terminal"
-        echo "Files after terminal bundle:"
-        ls -la
-
-        if [ ! -f "stirtrace-arx" ]; then
-          echo "ERROR: stirtrace-arx binary not found after terminal bundle"
-          ls -la
-          exit 1
-        fi
-
-        echo "Checking terminal stirtrace-arx details:"
-        file stirtrace-arx
-        ls -la stirtrace-arx
-        readlink stirtrace-arx
-
-        # Copy the actual binary, not the symlink
-        cp stirtrace-arx stirtrace-terminal
-
-        # Also build regular packages to get shared files
-        nix build -L ".#gui"
-
-    - name: Create GUI release
-      run: |
-        mkdir -p release-gui
-        cp stirtrace-gui release-gui/stirtrace
-        cp result/share/haarcascade_frontalface_default.xml release-gui/
-
-        # Create version info
-        BUILD_DATE=$(date '+%Y-%m-%d %H:%M:%S')
-        SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
-        cat > release-gui/version.txt << EOF
-        StirTrace Linux Build (Nix)
-        Version: 4.0
-        Build Type: gui
-        Build Date: $BUILD_DATE
-        Commit: ${{ github.sha }}
-        OpenCV Version: 2.4.13
-        Qt Version: 6.x
-        EOF
-
-    - name: Create terminal release
-      run: |
-        mkdir -p release-terminal
-        cp stirtrace-terminal release-terminal/stirtrace
-        cp result/share/haarcascade_frontalface_default.xml release-terminal/
-
-        # Create version info
-        BUILD_DATE=$(date '+%Y-%m-%d %H:%M:%S')
-        SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
-        cat > release-terminal/version.txt << EOF
-        StirTrace Linux Build (Nix)
-        Version: 4.0
-        Build Type: nogui
-        Build Date: $BUILD_DATE
-        Commit: ${{ github.sha }}
-        OpenCV Version: 2.4.13
-        Qt Version: 6.x
-        EOF
-
-
-    - name: Package releases
-      run: |
-        BUILD_DATE=$(date '+%Y%m%d')
-        SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
-
-        # Package GUI version
-        GUI_TAR_NAME="stirtrace-linux-4.0-${BUILD_DATE}-${SHORT_SHA}-gui.tar.gz"
-        tar -czf "$GUI_TAR_NAME" -C release-gui .
-
-        # Package terminal version
-        TERMINAL_TAR_NAME="stirtrace-linux-4.0-${BUILD_DATE}-${SHORT_SHA}-nogui.tar.gz"
-        tar -czf "$TERMINAL_TAR_NAME" -C release-terminal .
-
-        echo "GUI_RELEASE_FILE=$GUI_TAR_NAME" >> $GITHUB_ENV
-        echo "TERMINAL_RELEASE_FILE=$TERMINAL_TAR_NAME" >> $GITHUB_ENV
-
-    - name: Upload GUI artifact
-      uses: actions/upload-artifact@v4
+    - name: Install Qt
+      uses: jurplel/install-qt-action@v4
       with:
-        name: stirtrace-linux-gui
-        path: ${{ env.GUI_RELEASE_FILE }}
-        retention-days: 30
+        version: '6.5.3'
+        host: 'linux'
+        target: 'desktop'
+        arch: 'linux_gcc_64'
+        cache: true
 
-    - name: Upload terminal artifact
+    - name: Cache OpenCV
+      id: cache-opencv
+      uses: actions/cache@v4
+      with:
+        path: opencv-prefix
+        key: opencv-${{ env.OPENCV_VERSION }}-ubuntu-22.04-shared-v1
+
+    - name: Build OpenCV
+      if: steps.cache-opencv.outputs.cache-hit != 'true'
+      run: scripts/build-opencv2-linux.sh "$OPENCV_VERSION" "$OPENCV_PREFIX"
+
+    - name: Patch source for NoGUI build
+      run: git apply --directory=QT_StirTrace_v4.0 patches/nogui.patch
+
+    - name: Configure CMake
+      run: |
+        cmake -S QT_StirTrace_v4.0 -B build -G Ninja \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR;$OPENCV_PREFIX" \
+          -DOpenCV_DIR="$OPENCV_PREFIX/share/OpenCV" \
+          -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+          -DSTIRTRACE_HAARCASCADE_PATH=haarcascade_frontalface_default.xml
+
+    - name: Build
+      run: cmake --build build --parallel
+
+    - name: Assemble AppDir
+      run: |
+        install -D build/stirtrace AppDir/usr/bin/stirtrace
+        install -D --mode=644 QT_StirTrace_v4.0/haarcascade_frontalface_default.xml \
+          AppDir/usr/share/stirtrace/haarcascade_frontalface_default.xml
+        convert -size 256x256 xc:white stirtrace.png
+        cat > stirtrace.desktop << EOF
+        [Desktop Entry]
+        Type=Application
+        Name=StirTrace
+        Exec=stirtrace
+        Icon=stirtrace
+        Categories=Graphics;
+        Terminal=true
+        EOF
+        curl -fsSLo linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+        chmod +x linuxdeploy
+        LD_LIBRARY_PATH="$QT_ROOT_DIR/lib:$OPENCV_PREFIX/lib" ./linuxdeploy \
+          --appdir AppDir \
+          --executable AppDir/usr/bin/stirtrace \
+          --desktop-file stirtrace.desktop \
+          --icon-file stirtrace.png
+
+    - name: Package AppImage with the static runtime
+      run: |
+        curl -fsSLo runtime-x86_64 https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+        curl -fsSLo appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+        chmod +x appimagetool
+        ARCH=x86_64 ./appimagetool --runtime-file runtime-x86_64 AppDir stirtrace-linux-x86_64.AppImage
+        ls -l stirtrace-linux-x86_64.AppImage
+
+    - name: Upload artifact
       uses: actions/upload-artifact@v4
       with:
         name: stirtrace-linux-nogui
-        path: ${{ env.TERMINAL_RELEASE_FILE }}
+        path: stirtrace-linux-x86_64.AppImage
+        retention-days: 30
+
+  build-macos:
+    runs-on: macos-14
+    env:
+      OPENCV_VERSION: 2.4.13.7
+      QT_VERSION: 6.5.3
+      DEPS_PREFIX: ${{ github.workspace }}/static-deps
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Install build tools
+      run: brew install ninja imagemagick
+
+    - name: Cache static OpenCV and Qt
+      id: cache-deps
+      uses: actions/cache@v4
+      with:
+        path: static-deps
+        key: macos-arm64-static-opencv-${{ env.OPENCV_VERSION }}-qt-${{ env.QT_VERSION }}-v1
+
+    - name: Build static OpenCV
+      if: steps.cache-deps.outputs.cache-hit != 'true'
+      run: scripts/build-static-opencv2-macos.sh "$OPENCV_VERSION" "$DEPS_PREFIX"
+
+    - name: Build static Qt
+      if: steps.cache-deps.outputs.cache-hit != 'true'
+      run: scripts/build-static-qt-macos.sh "$QT_VERSION" "$DEPS_PREFIX"
+
+    - name: Patch source for NoGUI build
+      run: git apply --directory=QT_StirTrace_v4.0 patches/nogui.patch
+
+    - name: Configure CMake
+      run: |
+        cmake -S QT_StirTrace_v4.0 -B build -G Ninja \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_PREFIX_PATH="$DEPS_PREFIX" \
+          -DOpenCV_DIR="$DEPS_PREFIX/share/OpenCV" \
+          -DCMAKE_OSX_ARCHITECTURES=arm64 \
+          -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+          -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+          -DSTIRTRACE_HAARCASCADE_PATH=haarcascade_frontalface_default.xml
+
+    - name: Build
+      run: cmake --build build --parallel
+
+    - name: Name the executable
+      run: cp build/stirtrace stirtrace-macos-arm64
+
+    - name: Upload artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: stirtrace-macos-nogui
+        path: stirtrace-macos-arm64
         retention-days: 30
 
   create-release:
-    needs: [build-windows, build-linux-nix]
+    needs: [build-windows, build-linux-appimage, build-macos]
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     permissions:
@@ -456,7 +474,19 @@ jobs:
       uses: actions/download-artifact@v4
       with:
         path: artifacts
-    
+
+    - name: Collect release assets under fixed names with a checksum file
+      run: |
+        mkdir release-assets
+        cp artifacts/stirtrace-linux-nogui/stirtrace-linux-x86_64.AppImage release-assets/
+        cp artifacts/stirtrace-macos-nogui/stirtrace-macos-arm64 release-assets/
+        for windows_zip in artifacts/stirtrace-windows-*/*.zip; do
+          variant="$(basename "$windows_zip" .zip | sed -E 's/.*-(gui|nogui)$/\1/')"
+          cp "$windows_zip" "release-assets/stirtrace-windows-x86_64-${variant}.zip"
+        done
+        (cd release-assets && sha256sum -- * > SHA256SUMS)
+        cat release-assets/SHA256SUMS
+
     - name: Delete Previous Release and Tag
       run: |
         # Delete the previous release if it exists
@@ -492,12 +522,16 @@ jobs:
         ### Downloads
 
         #### Windows
-        - \`stirtrace-windows-*-gui.zip\` - GUI version
-        - \`stirtrace-windows-*-nogui.zip\` - Command-line version (no GUI)
+        - \`stirtrace-windows-x86_64-gui.zip\` - GUI version
+        - \`stirtrace-windows-x86_64-nogui.zip\` - Command-line version (no GUI)
 
         #### Linux
-        - \`stirtrace-linux-*-gui.tar.gz\` - GUI version
-        - \`stirtrace-linux-*-nogui.tar.gz\` - Command-line version (no GUI)
+        - \`stirtrace-linux-x86_64.AppImage\` - Command-line version (no GUI), one file
+
+        #### macOS
+        - \`stirtrace-macos-arm64\` - Command-line version (no GUI), one file
+
+        \`SHA256SUMS\` lists the checksum of every file.
 
         ### Requirements
 
@@ -506,11 +540,14 @@ jobs:
         - Visual C++ Redistributable 2015-2022
 
         #### Linux
-        - Linux x86_64
-        - Qt6 and OpenCV libraries (may need to be installed separately if not statically linked)
+        - Linux x86_64 with the glibc of Ubuntu 22.04 or newer
+        - FUSE 3 (\`fusermount3\`)
+
+        #### macOS
+        - macOS 12 or later on Apple silicon
 
         This release is automatically updated with each push to the master branch." \
           --latest \
-          artifacts/**/*.zip artifacts/**/*.tar.gz
+          release-assets/*
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
