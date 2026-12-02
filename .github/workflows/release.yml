@@ -183,22 +183,27 @@ jobs:
     - name: Patch source for NoGUI build
       if: matrix.build_type == 'nogui'
       run: |
-        # Patch main.cpp to disable GUI, similar to Nix build
-        $mainCppPath = "QT_StirTrace_v4.0\main.cpp"
-        $content = Get-Content $mainCppPath -Raw
-        $content = $content -replace 'bool useGUI = true;', 'bool useGUI = false;'
-        Set-Content -Path $mainCppPath -Value $content
+        git apply --directory=QT_StirTrace_v4.0 patches/nogui.patch
+        if ($LASTEXITCODE -ne 0) { throw "git apply of patches/nogui.patch failed" }
         Write-Host "Patched main.cpp for NoGUI build"
-    
+
     - name: Configure CMake
       run: |
         # Configure with custom OpenCV CMake config
-        cmake -B build -S QT_StirTrace_v4.0 `
-          -G "Visual Studio 17 2022" `
-          -A x64 `
-          -DCMAKE_BUILD_TYPE=Release `
-          -DCMAKE_PREFIX_PATH="${{ env.Qt6_DIR }}" `
-          -DOpenCV_DIR="${{ env.OpenCV_DIR }}"
+        $cmakeArgs = @(
+          "-B", "build",
+          "-S", "QT_StirTrace_v4.0",
+          "-G", "Visual Studio 17 2022",
+          "-A", "x64",
+          "-DCMAKE_BUILD_TYPE=Release",
+          "-DCMAKE_PREFIX_PATH=${{ env.Qt6_DIR }}",
+          "-DOpenCV_DIR=${{ env.OpenCV_DIR }}"
+        )
+        if ("${{ matrix.build_type }}" -eq "nogui") {
+          # The patched main.cpp takes its default Haar cascade path from this define
+          $cmakeArgs += "-DSTIRTRACE_HAARCASCADE_PATH=haarcascade_frontalface_default.xml"
+        }
+        cmake @cmakeArgs
     
     - name: Build
       run: cmake --build build --config Release --parallel

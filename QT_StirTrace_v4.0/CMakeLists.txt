@@ -32,3 +32,9 @@ set(UI mainwindow.ui)
 # Setup compiler / linker
 add_executable(stirtrace ${SOURCES} ${HEADERS} ${UI})
 target_link_libraries(stirtrace Qt6::Widgets ${OpenCV_LIBS})
+
+# Default Haar cascade file path: used by main.cpp once patches/nogui.patch is applied
+set(STIRTRACE_HAARCASCADE_PATH "" CACHE STRING "Default Haar cascade XML path compiled into stirtrace")
+if(STIRTRACE_HAARCASCADE_PATH)
+  target_compile_definitions(stirtrace PRIVATE STIRTRACE_HAARCASCADE_PATH="${STIRTRACE_HAARCASCADE_PATH}")
+endif()

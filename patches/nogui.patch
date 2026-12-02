@@ -1,0 +1,20 @@
+--- a/main.cpp
++++ b/main.cpp
+@@ -11,7 +11,7 @@
+ #ifdef Q_WS_X11
+     bool useGUI = getenv("DISPLAY") != 0; // check for xserver availability
+ #else
+-    bool useGUI = true;
++    bool useGUI = false;
+ #endif
+     bool batchMode = false;
+     bool showCMDLineHelp = false;
+@@ -49,7 +49,7 @@
+         validPreProcModes += tmp.at(i) + " ";
+     QString DoubleScalingFactors = "";
+     QString passportscaling = "";
+-    QString haarcascade = "/home/mhilde/src/QT_StirTrace/haarcascade_frontalface_default.xml";
++    QString haarcascade = STIRTRACE_HAARCASCADE_PATH;
+ 
+     cxxopts::Options options(
+       "StirTrace", "QT_StirTrace command line interface help (if multiple options for argument, separate by ',')");

@@ -23,11 +23,11 @@ stdenv.mkDerivation {
     wrapQtAppsHook
   ];
 
-  patchPhase = ''
-    substituteInPlace main.cpp \
-	  --replace "/home/mhilde/src/QT_StirTrace/haarcascade_frontalface_default.xml" "$out/share/haarcascade_frontalface_default.xml" \
-	  --replace "bool useGUI = true;" "bool useGUI = false;"
-  '';
+  patches = [ ./patches/nogui.patch ];
+
+  cmakeFlags = [
+    "-DSTIRTRACE_HAARCASCADE_PATH=${placeholder "out"}/share/haarcascade_frontalface_default.xml"
+  ];
 
   # If the CMakeLists.txt has an install step, this installPhase is not needed.
   # The Qt default project however does not have one.

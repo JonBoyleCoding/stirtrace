@@ -31,13 +31,10 @@ stdenv.mkDerivation {
     "-DBUILD_SHARED_LIBS=OFF"
     "-DCMAKE_FIND_LIBRARY_SUFFIXES=.a"
     "-DCMAKE_EXE_LINKER_FLAGS=-static"
+    "-DSTIRTRACE_HAARCASCADE_PATH=${placeholder "out"}/share/haarcascade_frontalface_default.xml"
   ];
 
-  patchPhase = ''
-    substituteInPlace main.cpp \
-      --replace "/home/mhilde/src/QT_StirTrace/haarcascade_frontalface_default.xml" "$out/share/haarcascade_frontalface_default.xml" \
-      --replace "bool useGUI = true;" "bool useGUI = false;"
-  '';
+  patches = [ ./patches/nogui.patch ];
 
   # If the CMakeLists.txt has an install step, this installPhase is not needed.
   # The Qt default project however does not have one.
