@@ -40,7 +40,7 @@ jobs:
     
     - name: Cache OpenCV 2
       id: cache-opencv
-      uses: actions/cache@v3
+      uses: actions/cache@v4
       with:
         path: C:\opencv2
         key: opencv-2.4.13-windows-x64-prebuilt
