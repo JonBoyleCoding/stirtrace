@@ -11,6 +11,7 @@ fi
 qt_version="$1"
 install_prefix="$2"
 qt_series="${qt_version%.*}"
+patch_file="$(cd "$(dirname "$0")/../patches" && pwd)/qtbase-macos.patch"
 
 # Qt refuses a build path with symlinks, and macOS temporary directories are under the /var symlink
 work_dir="$(cd "$(mktemp -d)" && pwd -P)"
@@ -23,6 +24,9 @@ curl -fsSLo "$work_dir/qtbase.tar.xz" \
 # Extract Qt source
 mkdir "$work_dir/source"
 tar -xJf "$work_dir/qtbase.tar.xz" -C "$work_dir/source" --strip-components=1
+
+# Patch the bundled libpng
+patch -p1 -d "$work_dir/source" < "$patch_file"
 
 # Configure static Qt
 cmake -S "$work_dir/source" -B "$work_dir/build" -G Ninja \
