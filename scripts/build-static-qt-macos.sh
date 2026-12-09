@@ -11,7 +11,9 @@ fi
 qt_version="$1"
 install_prefix="$2"
 qt_series="${qt_version%.*}"
-work_dir="$(mktemp -d)"
+
+# Qt refuses a build path with symlinks, and macOS temporary directories are under the /var symlink
+work_dir="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$work_dir"' EXIT
 
 # Download Qt source
