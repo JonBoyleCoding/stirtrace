@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build-windows:
-    runs-on: windows-latest
+    runs-on: windows-2022
     strategy:
       matrix:
         build_type: [gui, nogui]
@@ -335,7 +335,7 @@ jobs:
         version: '6.5.3'
         host: 'linux'
         target: 'desktop'
-        arch: 'linux_gcc_64'
+        arch: 'gcc_64'
         cache: true
 
     - name: Cache OpenCV
