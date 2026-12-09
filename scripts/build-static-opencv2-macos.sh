@@ -10,6 +10,7 @@ fi
 
 opencv_version="$1"
 install_prefix="$2"
+patch_file="$(cd "$(dirname "$0")/../patches" && pwd)/opencv2-macos.patch"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
 
@@ -19,6 +20,9 @@ curl -fsSLo "$work_dir/opencv.tar.gz" "https://github.com/opencv/opencv/archive/
 # Extract OpenCV source
 mkdir "$work_dir/source"
 tar -xzf "$work_dir/opencv.tar.gz" -C "$work_dir/source" --strip-components=1
+
+# Patch the bundled zlib and libpng
+patch -p1 -d "$work_dir/source" < "$patch_file"
 
 # Configure OpenCV
 cmake -S "$work_dir/source" -B "$work_dir/build" -G Ninja \
