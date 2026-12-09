@@ -415,6 +415,11 @@ jobs:
     - name: Install build tools
       run: brew install ninja imagemagick
 
+    - name: Install CMake 3.31
+      uses: jwlawson/actions-setup-cmake@v2
+      with:
+        cmake-version: '3.31.x'
+
     - name: Cache static OpenCV and Qt
       id: cache-deps
       uses: actions/cache@v4
