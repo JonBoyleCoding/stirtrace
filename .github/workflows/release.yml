@@ -422,6 +422,7 @@ jobs:
         retention-days: 30
 
   build-macos:
+    needs: [build-windows, build-linux-appimage]
     runs-on: macos-15
     strategy:
       max-parallel: 1
