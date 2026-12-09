@@ -398,6 +398,12 @@ jobs:
           --executable AppDir/usr/bin/stirtrace
           --desktop-file stirtrace.desktop
           --icon-file stirtrace.png
+          --exclude-library 'libXau.so*'
+          --exclude-library 'libXdmcp.so*'
+          --exclude-library 'libbsd.so*'
+          --exclude-library 'libmd.so*'
+          --exclude-library 'libbrotlidec.so*'
+          --exclude-library 'libbrotlicommon.so*'
         )
         if [ "${{ matrix.build_type }}" = gui ]; then
           curl -fsSLo linuxdeploy-plugin-qt-x86_64.AppImage https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
