@@ -403,7 +403,7 @@ jobs:
         retention-days: 30
 
   build-macos:
-    runs-on: macos-14
+    runs-on: macos-15
     env:
       OPENCV_VERSION: 2.4.13.7
       QT_VERSION: 6.5.3
